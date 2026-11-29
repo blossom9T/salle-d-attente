@@ -2,6 +2,7 @@
 import { h, vider, sons, alea } from "./outils.js";
 import { afficheur, avatar, icone, notifier, segmente, etiquetteJoueur } from "./ui.js";
 import { moi, modifierProfil, pseudoValide, COULEURS } from "./profil.js";
+import { comptesDisponibles, initCompte, inscrire, connecter, deconnecter, changerCouleur, supprimerCompte, verifierPseudo, verifierMdp, aDejaEuUnCompte, MDP_MIN, MDP_MAX } from "./compte.js";
 import { Salon, nouveauCode } from "./salon.js";
 import { LISTE_JEUX, JEUX } from "./jeux/index.js";
 import { lireClassement, dernieresParties } from "./classement.js";
@@ -34,10 +35,10 @@ function naviguer() {
 
 // ── En-tête ──────────────────────────────────────────────────
 function entete() {
-  const boutonProfil = h("button.profil-bouton", { type: "button", onclick: ouvrirProfil });
+  const boutonProfil = h("button.profil-bouton", { type: "button", onclick: () => ouvrirProfil() });
   const majProfil = () => {
     const p = moi();
-    vider(boutonProfil, avatar(p, "s"), h("span", p.pseudo || "Choisir un pseudo"));
+    vider(boutonProfil, avatar(p, "s"), h("span", p.pseudo || (comptesDisponibles ? "Se connecter" : "Choisir un pseudo")));
   };
   majProfil();
   window.addEventListener("profil", majProfil);
@@ -128,20 +129,217 @@ function formulaireProfil({ onValide, libelleBouton = "Enregistrer", compact = f
   return form;
 }
 
-function ouvrirProfil() {
+function nuancierCouleurs(couleurInitiale, surChoix) {
+  const nuancier = h(
+    "div.nuancier",
+    { role: "radiogroup", "aria-label": "Ta couleur" },
+    COULEURS.map((c) =>
+      h("button.nuance", {
+        type: "button",
+        role: "radio",
+        "aria-checked": String(c === couleurInitiale),
+        "aria-label": `Couleur ${c}`,
+        style: { "--c": c },
+        onclick: (e) => {
+          nuancier.querySelectorAll(".nuance").forEach((b) => b.setAttribute("aria-checked", String(b === e.currentTarget)));
+          surChoix(c);
+        },
+      })
+    )
+  );
+  return nuancier;
+}
+
+function champMdp({ id, nouveau }) {
+  const champ = h("input.champ", {
+    id,
+    type: "password",
+    minLength: MDP_MIN,
+    maxLength: MDP_MAX,
+    autocomplete: nouveau ? "new-password" : "current-password",
+    spellcheck: "false",
+    autocapitalize: "off",
+  });
+  const voir = h("button.bouton.bouton-discret", {
+    type: "button",
+    "aria-pressed": "false",
+    onclick: () => {
+      const visible = champ.type === "password";
+      champ.type = visible ? "text" : "password";
+      voir.textContent = visible ? "Cacher" : "Afficher";
+      voir.setAttribute("aria-pressed", String(visible));
+    },
+  }, "Afficher");
+  return { champ, voir };
+}
+
+function formulaireConnexion(fermer) {
+  const pseudo = h("input.champ", { id: "cx-pseudo", maxLength: 16, autocomplete: "username", autocapitalize: "off", spellcheck: "false" });
+  const { champ: mdp, voir } = champMdp({ id: "cx-mdp", nouveau: false });
+  const erreur = h("p.erreur-texte", { "aria-live": "polite" });
+  const bouton = h("button.bouton.bouton-plein", { type: "submit" }, "Se connecter");
+  const form = h(
+    "form.form-compte",
+    {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        erreur.textContent = "";
+        bouton.disabled = true;
+        try {
+          await connecter({ pseudo: pseudo.value, mdp: mdp.value });
+          fermer();
+          notifier(`Content de te revoir, ${moi().pseudo}.`);
+        } catch (err) {
+          erreur.textContent = err.message;
+        } finally {
+          bouton.disabled = false;
+        }
+      },
+    },
+    h("label.etiquette-champ", { for: "cx-pseudo" }, "Pseudo"),
+    pseudo,
+    h("label.etiquette-champ", { for: "cx-mdp" }, "Mot de passe"),
+    h("div.ligne-champ", mdp, voir),
+    erreur,
+    bouton
+  );
+  form.focus1 = pseudo;
+  return form;
+}
+
+function formulaireInscription(fermer) {
+  const p = moi();
+  let couleur = p.couleur;
+  const pseudo = h("input.champ", { id: "ins-pseudo", maxLength: 16, value: pseudoValide(p.pseudo) && !verifierPseudo(p.pseudo) ? p.pseudo : "", autocomplete: "username", spellcheck: "false" });
+  const { champ: mdp, voir } = champMdp({ id: "ins-mdp", nouveau: true });
+  const note = h("input", { type: "checkbox", id: "ins-note", required: true });
+  const erreur = h("p.erreur-texte", { "aria-live": "polite" });
+  const bouton = h("button.bouton.bouton-plein", { type: "submit" }, "Créer mon compte");
+  const form = h(
+    "form.form-compte",
+    {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        erreur.textContent = verifierPseudo(pseudo.value) || verifierMdp(mdp.value) || "";
+        if (erreur.textContent) return;
+        if (!note.checked) {
+          erreur.textContent = "Coche la case une fois ton mot de passe noté.";
+          return;
+        }
+        bouton.disabled = true;
+        try {
+          await inscrire({ pseudo: pseudo.value, mdp: mdp.value, couleur });
+          fermer();
+          notifier("Compte créé. Ta progression est maintenant gardée.");
+        } catch (err) {
+          erreur.textContent = err.message;
+        } finally {
+          bouton.disabled = false;
+        }
+      },
+    },
+    h("label.etiquette-champ", { for: "ins-pseudo" }, "Pseudo"),
+    pseudo,
+    h("p.discret", "3 à 16 caractères. Personne d'autre ne pourra le prendre."),
+    h("label.etiquette-champ", { for: "ins-mdp" }, "Mot de passe"),
+    h("div.ligne-champ", mdp, voir),
+    h("p.discret", `${MDP_MIN} à ${MDP_MAX} caractères, au choix. Conseil : prends-le au hasard plutôt qu'un mot ou une date.`),
+    h("p.avis", "Pas d'email, donc pas de récupération : si tu perds ton mot de passe, le compte est perdu. Note-le, ou laisse ton navigateur l'enregistrer."),
+    h("label.case-cochee", note, " J'ai noté mon mot de passe"),
+    h("p.etiquette-champ", "Ta couleur"),
+    nuancierCouleurs(couleur, (c) => (couleur = c)),
+    erreur,
+    bouton
+  );
+  form.focus1 = pseudo;
+  return form;
+}
+
+function panneauCompte(fermer, rafraichir) {
+  const p = moi();
+  const erreur = h("p.erreur-texte", { "aria-live": "polite" });
+  return h(
+    "div.form-compte",
+    h("p.joue-en-tant-que", "Connecté en tant que ", etiquetteJoueur(p)),
+    h("p.etiquette-champ", "Ta couleur"),
+    nuancierCouleurs(p.couleur, (c) =>
+      changerCouleur(c)
+        .then(() => {
+          notifier("Couleur enregistrée.");
+          rafraichir();
+        })
+        .catch((err) => (erreur.textContent = err.message))
+    ),
+    erreur,
+    h(
+      "div.actions-compte",
+      h("button.bouton", { type: "button", onclick: () => deconnecter().then(() => { fermer(); notifier("Tu es déconnecté."); }) }, "Se déconnecter"),
+      h("button.lien.lien-danger", {
+        type: "button",
+        onclick: async () => {
+          if (!confirm("Supprimer ton compte ? Ton pseudo et tous tes scores seront effacés. C'est définitif.")) return;
+          try {
+            await supprimerCompte();
+            fermer();
+            notifier("Compte supprimé.");
+          } catch (err) {
+            erreur.textContent = err.message;
+          }
+        },
+      }, "Supprimer mon compte")
+    )
+  );
+}
+
+function ouvrirProfil(vue = null) {
   const dialogue = h("dialog.dialogue");
   const fermer = () => {
     dialogue.close();
     dialogue.remove();
   };
-  dialogue.append(
-    h("div.dialogue-tete", h("h2", "Ton profil"), h("button.icone-bouton", { type: "button", "aria-label": "Fermer", onclick: fermer }, "×")),
-    h("p.discret", "Ton pseudo est visible par les autres joueurs et dans le classement."),
-    formulaireProfil({ onValide: () => { fermer(); notifier("Profil enregistré."); } })
-  );
+  const corps = h("div");
+  const titre = h("h2");
+  dialogue.append(h("div.dialogue-tete", titre, h("button.icone-bouton", { type: "button", "aria-label": "Fermer", onclick: fermer }, "×")), corps);
+
+  const vues = {
+    compte: ["Mon compte", () => panneauCompte(fermer, () => afficher("compte"))],
+    connexion: ["Se connecter", () => formulaireConnexion(fermer)],
+    inscription: ["Créer un compte", () => formulaireInscription(fermer)],
+    invite: ["Jouer en invité", () => h("div", h("p.discret", "Sans compte, tu peux jouer, mais tes scores ne vont pas au classement."), formulaireProfil({ onValide: () => { fermer(); notifier("Profil enregistré."); } }))],
+  };
+  function afficher(v) {
+    titre.textContent = vues[v][0];
+    const contenu = vues[v][1]();
+    const choix = moi().compte || !comptesDisponibles
+      ? null
+      : h(
+          "div.onglets.onglets-compte",
+          { role: "tablist" },
+          ["connexion", "inscription", "invite"].map((cle) =>
+            h("button.onglet", { type: "button", role: "tab", "aria-selected": String(cle === v), onclick: () => afficher(cle) }, vues[cle][0])
+          )
+        );
+    vider(corps, choix, contenu);
+    setTimeout(() => contenu.focus1?.focus(), 30);
+  }
+
+  if (!comptesDisponibles) vue = "invite";
+  if (moi().compte) vue = "compte";
+  afficher(vue || (aDejaEuUnCompte() ? "connexion" : "inscription"));
   dialogue.addEventListener("close", () => dialogue.remove());
   document.body.append(dialogue);
   dialogue.showModal();
+}
+
+function lienCompte() {
+  return h(
+    "p.discret.lien-compte",
+    "Pour garder tes scores : ",
+    h("button.lien", { type: "button", onclick: () => ouvrirProfil("inscription") }, "crée un compte"),
+    " ou ",
+    h("button.lien", { type: "button", onclick: () => ouvrirProfil("connexion") }, "connecte-toi"),
+    "."
+  );
 }
 
 // ── Accueil ──────────────────────────────────────────────────
@@ -208,12 +406,19 @@ function ecranAccueil() {
   const zonePseudo = h("div.zone-pseudo");
   const majPseudo = () => {
     const p = moi();
-    if (pseudoValide(p.pseudo)) {
+    if (p.compte) {
       pseudoForm = null;
-      vider(zonePseudo, h("p.joue-en-tant-que", "Tu joues en tant que ", etiquetteJoueur(p), h("button.lien", { type: "button", onclick: ouvrirProfil }, "Modifier")));
+      vider(zonePseudo, h("p.joue-en-tant-que", "Tu joues en tant que ", etiquetteJoueur(p), h("button.lien", { type: "button", onclick: () => ouvrirProfil() }, "Mon compte")));
+    } else if (pseudoValide(p.pseudo)) {
+      pseudoForm = null;
+      vider(
+        zonePseudo,
+        h("p.joue-en-tant-que", "Tu joues en tant que ", etiquetteJoueur(p), comptesDisponibles ? h("span.badge-invite", "invité") : null, h("button.lien", { type: "button", onclick: () => ouvrirProfil("invite") }, "Modifier")),
+        comptesDisponibles ? lienCompte() : null
+      );
     } else {
       pseudoForm = formulaireProfil({ libelleBouton: "C'est moi", compact: true });
-      vider(zonePseudo, pseudoForm);
+      vider(zonePseudo, pseudoForm, comptesDisponibles ? lienCompte() : null);
     }
   };
   majPseudo();
@@ -287,7 +492,7 @@ function depuis(date) {
 // ── Salon ────────────────────────────────────────────────────
 function ecranSalon(code, params) {
   if (!pseudoValide(moi().pseudo)) {
-    const form = formulaireProfil({ libelleBouton: "Entrer dans le salon", onValide: () => naviguer() });
+    const form = formulaireProfil({ libelleBouton: "Entrer dans le salon" });
     vider(
       app,
       h(
@@ -295,11 +500,14 @@ function ecranSalon(code, params) {
         h("div.ecran", afficheur(code, { taille: "l" })),
         h("h1.titre-page", `On t'attend dans le salon ${code}.`),
         h("p.chapeau", "Choisis un pseudo pour entrer."),
-        form
+        form,
+        comptesDisponibles ? lienCompte() : null
       )
     );
     setTimeout(() => form.champ.focus(), 50);
-    return { detruire() {} };
+    const entrer = () => pseudoValide(moi().pseudo) && naviguer();
+    window.addEventListener("profil", entrer);
+    return { detruire: () => window.removeEventListener("profil", entrer) };
   }
 
   const cote = h("aside.salon-cote");
@@ -332,7 +540,7 @@ function ecranSalon(code, params) {
   function dessinerCote() {
     const p = salon.public;
     const enJeu = p?.phase === "jeu" ? new Set(p.partie.joueurs.map((j) => j.cle)) : null;
-    const signature = JSON.stringify([salon.membres.map((m) => [m.cle, m.pseudo, m.couleur]), salon.hote, enJeu && [...enJeu]]);
+    const signature = JSON.stringify([salon.membres.map((m) => [m.cle, m.pseudo, m.couleur, m.compte]), salon.hote, enJeu && [...enJeu]]);
     if (signature === signatureCote) return;
     signatureCote = signature;
     vider(
@@ -350,7 +558,7 @@ function ecranSalon(code, params) {
           h(
             `li${m.cle === salon.moi.cle ? ".moi" : ""}`,
             avatar(m, "m"),
-            h("span.joueur-nom", m.pseudo, m.cle === salon.moi.cle ? h("span.discret", " (toi)") : null),
+            h("span.joueur-nom", m.pseudo, m.cle === salon.moi.cle ? h("span.discret", " (toi)") : null, comptesDisponibles && !m.compte ? h("span.badge-invite", { title: "Joue sans compte : ses scores ne vont pas au classement" }, "invité") : null),
             m.cle === salon.hote ? h("span.badge-hote", { title: "Hôte du salon" }, icone("couronne"), "hôte") : null,
             enJeu && !enJeu.has(m.cle) ? h("span.discret", "regarde") : null
           )
@@ -491,8 +699,14 @@ function ecranSalon(code, params) {
     const solo = r.lignes.length === 1;
     const statut = {
       "en-cours": "Enregistrement au classement…",
-      ok: enLigne ? "Partie enregistrée au classement." : "Partie enregistrée dans le classement de ce navigateur.",
-      erreur: "Le classement n'a pas pu être mis à jour. Vérifie la configuration Supabase (voir le README).",
+      ok: !enLigne
+        ? "Partie enregistrée dans le classement de ce navigateur."
+        : !r.idBase
+          ? "Personne n'avait de compte : cette partie ne compte pas au classement."
+          : salon.moi.compte
+            ? "Partie enregistrée au classement."
+            : "Partie enregistrée pour les joueurs qui ont un compte. Crée le tien pour que tes scores comptent.",
+      erreur: "Le classement n'a pas pu être mis à jour. Réessaie à la prochaine partie.",
     }[r.enregistrement];
     const gagnant = r.lignes[0];
     vider(
@@ -634,4 +848,5 @@ function ecranClassement(jeu) {
 entete();
 demarrerFond();
 naviguer();
+initCompte();
 window.addEventListener("hashchange", naviguer);
