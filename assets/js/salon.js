@@ -8,6 +8,7 @@ import { MAX_JOUEURS } from "./config.js";
 import { identifiant, alea } from "./outils.js";
 import { JEUX, optionsParDefaut } from "./jeux/index.js";
 import { enregistrerPartie, pointsPour } from "./classement.js";
+import { confirmerPartie } from "./compte.js";
 
 // Les clés qui commencent par « _ » restent chez l'hôte (mot secret, dictionnaire…).
 const masquer = (k, v) => (k.startsWith("_") ? undefined : v);
@@ -21,6 +22,7 @@ export class Salon {
       pid: profil.id,
       pseudo: profil.pseudo,
       couleur: profil.couleur,
+      compte: Boolean(profil.compte),
       arrivee: Date.now(),
     };
     this.membres = [this.moi];
@@ -179,7 +181,9 @@ export class Salon {
   }
 
   signaler() {
-    if (!this.ferme) this.surChangement(this);
+    if (this.ferme) return;
+    this.confirmerResultat();
+    this.surChangement(this);
   }
 
   // ── Commandes de l'hôte (salon) ───────────────────────────
@@ -215,7 +219,7 @@ export class Salon {
         id: identifiant().slice(0, 8),
         jeu: def.id,
         options: { ...this.etat.options },
-        joueurs: joueurs.map(({ cle, pid, pseudo, couleur }) => ({ cle, pid, pseudo, couleur })),
+        joueurs: joueurs.map(({ cle, pid, pseudo, couleur, compte }) => ({ cle, pid, pseudo, couleur, compte: Boolean(compte) })),
         etat: def.creer({
           joueurs: joueurs.map((j) => j.cle),
           options: this.etat.options,
@@ -307,17 +311,31 @@ export class Salon {
     };
     this.diffuser(true);
     enregistrerPartie({ jeu: partie.jeu, salon: this.code, resultats: lignes })
-      .then(() => this.marquerEnregistrement(partie.id, "ok"))
+      .then((idBase) => this.marquerEnregistrement(partie.id, "ok", idBase))
       .catch((e) => {
         console.error(e);
         this.marquerEnregistrement(partie.id, "erreur");
       });
   }
 
-  marquerEnregistrement(partieId, statut) {
+  marquerEnregistrement(partieId, statut, idBase = null) {
     if (!this.estHote || this.etat.resultats?.partieId !== partieId) return;
-    this.etat = { ...this.etat, resultats: { ...this.etat.resultats, enregistrement: statut } };
+    this.etat = { ...this.etat, resultats: { ...this.etat.resultats, enregistrement: statut, idBase } };
     this.diffuser(true);
+  }
+
+  // Chaque joueur connecté confirme lui-même son résultat auprès de la base.
+  confirmerResultat() {
+    const r = this.public?.resultats;
+    if (!r?.idBase || !this.moi.compte) return;
+    if (!r.lignes.some((l) => l.cle === this.moi.cle)) return;
+    this.confirmees ||= new Set();
+    if (this.confirmees.has(r.idBase)) return;
+    this.confirmees.add(r.idBase);
+    confirmerPartie(r.idBase).catch((e) => {
+      console.error(e);
+      this.confirmees.delete(r.idBase);
+    });
   }
 }
 
