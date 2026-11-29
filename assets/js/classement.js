@@ -18,7 +18,7 @@ export async function enregistrerPartie({ jeu, salon, resultats }) {
   }
   const lignes = [...parJoueur.values()].map((r) => ({
     pid: r.pid,
-    pseudo: r.pseudo,
+    pseudo: r.pseudo, // ignorés en ligne : la base prend ceux du compte
     couleur: r.couleur,
     rang: r.rang,
     score: Number(r.score) || 0,
@@ -26,9 +26,10 @@ export async function enregistrerPartie({ jeu, salon, resultats }) {
   if (!lignes.length) return;
   if (enLigne) {
     const sb = await supabase();
-    const { error } = await sb.rpc("enregistrer_partie", { p_jeu: jeu, p_salon: salon, p_resultats: lignes });
+    // Renvoie l'identifiant de la partie en base (null si personne n'a de compte).
+    const { data, error } = await sb.rpc("enregistrer_partie", { p_jeu: jeu, p_salon: salon, p_resultats: lignes });
     if (error) throw error;
-    return;
+    return data;
   }
   const base = lireLocal();
   base.parties.unshift({ jeu, salon, date: new Date().toISOString(), nb: lignes.length, resultats: lignes });
