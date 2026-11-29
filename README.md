@@ -104,15 +104,25 @@ jeux (1) ──< parties (1) ──< resultats >── (1) joueurs
 | Table | Rôle |
 |---|---|
 | `jeux` | Les 6 jeux et le sens du record (`plus_petit_meilleur` : vrai pour Réflexe). |
-| `joueurs` | Un identifiant créé par le navigateur, un pseudo, une couleur. Pas de compte, pas de mot de passe. |
+| `joueurs` | Un compte : pseudo unique (majuscules ignorées) et couleur. |
+| `comptes` | L'empreinte bcrypt du mot de passe et le compteur d'essais ratés. Illisible depuis le site. |
+| `sessions` | L'empreinte des jetons de connexion (un par appareil). Illisible depuis le site. |
 | `parties` | Une ligne par partie : jeu, salon, nombre de joueurs, date. |
-| `resultats` | Le rang, le score et les points de chaque joueur dans une partie. |
+| `resultats` | Le rang, le score et les points de chaque joueur dans une partie, et `confirme` (le joueur a validé son résultat). |
 
 Vues lues par le site : `classement_general`, `classement_jeux` (avec le record de chaque joueur par jeu) et `dernieres_parties`.
 
 **Règle des points** : 1 point par adversaire battu. Une partie gagnée à 10 rapporte 9 points, une partie solo 0 point (mais elle compte pour les records).
 
-À la fin d'une partie, l'hôte appelle une seule fois `enregistrer_partie(jeu, salon, resultats)`. Cette fonction (`security definer`) vérifie le jeu, le nombre de joueurs (1 à 10), les rangs, l'absence de doublon, et refuse deux enregistrements du même salon à moins de 3 secondes d'intervalle.
+### Comptes
+
+- Un compte = un pseudo (3 à 16 caractères) et un mot de passe de 6 à 10 caractères, choisi par le joueur (le site conseille de le prendre au hasard).
+- Pas d'email. La base ne garde que l'empreinte du mot de passe ; un mot de passe perdu ne se récupère pas. Après 5 essais ratés, le compte est bloqué 10 minutes.
+- Sans compte, on peut jouer en invité, mais ses scores ne vont pas au classement.
+- Chaque joueur peut changer sa couleur ou supprimer son compte (ses scores partent avec).
+- Un résultat ne compte que lorsque le joueur l'a confirmé depuis son propre compte (`confirmer_partie`) : l'hôte ne peut pas ajouter de points à quelqu'un qui n'était pas dans la partie.
+
+À la fin d'une partie, l'hôte appelle une seule fois `enregistrer_partie(jeu, salon, resultats)`. Cette fonction (`security definer`) vérifie le jeu, le nombre de joueurs (1 à 10), les rangs, l'absence de doublon, n'enregistre que les joueurs qui ont un compte, et refuse deux enregistrements du même salon à moins de 3 secondes d'intervalle.
 
 ### Les fichiers
 
