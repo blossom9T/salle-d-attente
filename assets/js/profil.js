@@ -1,7 +1,9 @@
-// Profil du joueur : un identifiant stable (pour le classement), un pseudo, une couleur.
+// Profil du joueur : un identifiant stable, un pseudo, une couleur.
+// Avec un compte, ces infos viennent du compte (voir compte.js).
 // Gardé dans le navigateur. Un onglet peut avoir son propre profil (sessionStorage),
 // pratique pour tester un salon à plusieurs sur le même ordinateur.
 import { identifiant, alea } from "./outils.js";
+import { compteActuel } from "./compte.js";
 
 export const COULEURS = [
   "#2C5BD8", "#D9362B", "#138A56", "#D48A00", "#7B4FD6",
@@ -32,8 +34,11 @@ if (!onglet) {
   sessionStorage.setItem("sa.onglet", onglet);
 }
 
+// Connecté : l'identité vient du compte. Sinon : profil d'invité de ce navigateur.
 export function moi() {
-  return { ...profil, onglet };
+  const c = compteActuel();
+  if (c) return { id: c.id, pseudo: c.pseudo, couleur: c.couleur, compte: true, onglet };
+  return { ...profil, compte: false, onglet };
 }
 
 export function modifierProfil({ pseudo, couleur }) {
