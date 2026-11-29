@@ -2116,6 +2116,86 @@ body.en-partie .fond-mots {
   z-index: 1;
 }
 
+/* Comptes joueurs */
+.dialogue {
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+.onglets-compte {
+  margin: 0 0 18px;
+}
+button.onglet {
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+}
+.form-compte {
+  display: grid;
+  gap: 6px;
+}
+.form-compte .etiquette-champ {
+  margin-top: 10px;
+}
+.form-compte .champ {
+  min-width: 0;
+  flex: 1;
+}
+.form-compte .discret {
+  font-size: 13px;
+  margin: 0;
+}
+.form-compte .avis {
+  margin: 12px 0 4px;
+  font-size: 14px;
+  border-left-color: var(--jaune);
+}
+.form-compte > .bouton-plein {
+  margin-top: 12px;
+  justify-self: start;
+}
+.case-cochee {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.case-cochee input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--encre);
+}
+.actions-compte {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+}
+.lien-danger {
+  color: var(--rouge);
+  font-size: 14px;
+}
+.badge-invite {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border: 1px solid var(--trait-fort);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--gris);
+  vertical-align: 2px;
+}
+.lien-compte {
+  margin-top: 10px;
+  font-size: 14px;
+}
+
 </style>
     <script>
       // Thème choisi avant l'affichage, pour éviter un flash.
@@ -2596,64 +2676,6 @@ function majCourse(conteneur, lignes, { arrivee = false } = {}) {
 
 __e.afficheur = afficheur;__e.avatar = avatar;__e.etiquetteJoueur = etiquetteJoueur;__e.icone = icone;__e.notifier = notifier;__e.segmente = segmente;__e.minutes = minutes;__e.majCourse = majCourse;
 return __e; })();
-__m["assets/js/profil.js"] = (() => { const __e = {};
-// Profil du joueur : un identifiant stable (pour le classement), un pseudo, une couleur.
-// Gardé dans le navigateur. Un onglet peut avoir son propre profil (sessionStorage),
-// pratique pour tester un salon à plusieurs sur le même ordinateur.
-const { identifiant, alea } = __m["assets/js/outils.js"];
-
-const COULEURS = [
-  "#2C5BD8", "#D9362B", "#138A56", "#D48A00", "#7B4FD6",
-  "#D63C8C", "#0E8FA3", "#8A5A35", "#4F6470", "#6B9A12",
-];
-
-const CLE = "sa.profil";
-
-function lire() {
-  try {
-    return JSON.parse(sessionStorage.getItem(CLE) || localStorage.getItem(CLE) || "null");
-  } catch {
-    return null;
-  }
-}
-
-let profil = lire();
-if (!profil?.id) {
-  profil = { id: identifiant(), pseudo: "", couleur: alea.choisir(COULEURS) };
-  localStorage.setItem(CLE, JSON.stringify(profil));
-}
-
-// Chaque onglet a aussi son propre identifiant de connexion :
-// deux onglets ouverts = deux places dans un salon.
-let onglet = sessionStorage.getItem("sa.onglet");
-if (!onglet) {
-  onglet = identifiant().slice(0, 8);
-  sessionStorage.setItem("sa.onglet", onglet);
-}
-
-function moi() {
-  return { ...profil, onglet };
-}
-
-function modifierProfil({ pseudo, couleur }) {
-  profil = {
-    ...profil,
-    pseudo: (pseudo ?? profil.pseudo).trim().slice(0, 16),
-    couleur: couleur ?? profil.couleur,
-  };
-  const ecraseParOnglet = sessionStorage.getItem(CLE);
-  (ecraseParOnglet ? sessionStorage : localStorage).setItem(CLE, JSON.stringify(profil));
-  window.dispatchEvent(new CustomEvent("profil"));
-  return profil;
-}
-
-function pseudoValide(p) {
-  const s = String(p || "").trim();
-  return s.length >= 2 && s.length <= 16;
-}
-
-__e.COULEURS = COULEURS;__e.moi = moi;__e.modifierProfil = modifierProfil;__e.pseudoValide = pseudoValide;
-return __e; })();
 __m["assets/js/config.js"] = (() => { const __e = {};
 // ─────────────────────────────────────────────────────────────
 //  Configuration du site
@@ -2818,6 +2840,202 @@ class TransportLocal extends TransportBase {
 }
 
 __e.enLigne = enLigne;__e.supabase = supabase;__e.creerTransport = creerTransport;
+return __e; })();
+__m["assets/js/compte.js"] = (() => { const __e = {};
+// Comptes joueurs : un pseudo unique + un mot de passe, pour garder sa progression.
+//
+// Pas d'email. La base garde seulement l'empreinte du mot de passe (bcrypt).
+// À la connexion, elle renvoie un jeton de session gardé dans ce navigateur.
+// Un mot de passe oublié ne peut pas être récupéré.
+const { enLigne, supabase } = __m["assets/js/reseau.js"];
+
+const CACHE = "sa.compte";
+
+const comptesDisponibles = enLigne;
+const PSEUDO_COMPTE = /^[A-Za-z0-9À-ÖØ-öø-ÿ_.\- ]{3,16}$/;
+const MDP_MIN = 6;
+const MDP_MAX = 10;
+
+let compte = lireCache();
+
+function lireCache() {
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE) || "null");
+    return c?.id ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+function definir(c) {
+  compte = c;
+  if (c) localStorage.setItem(CACHE, JSON.stringify(c));
+  else localStorage.removeItem(CACHE);
+  window.dispatchEvent(new CustomEvent("profil"));
+}
+
+function compteActuel() {
+  return compte;
+}
+
+function aDejaEuUnCompte() {
+  return localStorage.getItem("sa.compte.vu") === "1";
+}
+
+function verifierPseudo(pseudo) {
+  const p = String(pseudo || "").trim();
+  if (p.length < 3 || p.length > 16) return "Le pseudo doit faire entre 3 et 16 caractères.";
+  if (!PSEUDO_COMPTE.test(p)) return "Lettres, chiffres, espace, point, tiret et _ uniquement.";
+  if (/ {2}/.test(p)) return "Pas deux espaces d'affilée.";
+  return null;
+}
+
+function verifierMdp(mdp) {
+  const m = String(mdp || "");
+  if (m.length < MDP_MIN || m.length > MDP_MAX) return `Le mot de passe doit faire entre ${MDP_MIN} et ${MDP_MAX} caractères.`;
+  if (/\s/.test(m)) return "Pas d'espace dans le mot de passe.";
+  return null;
+}
+
+const MESSAGES = {
+  pseudo_pris: "Ce pseudo est déjà pris.",
+  pseudo_invalide: "Le pseudo doit faire 3 à 16 caractères (lettres, chiffres, espace, point, tiret, _).",
+  mdp_invalide: `Le mot de passe doit faire entre ${MDP_MIN} et ${MDP_MAX} caractères.`,
+  identifiants: "Pseudo ou mot de passe incorrect.",
+  trop_essais: "Trop d'essais. Réessaie dans 10 minutes.",
+};
+
+async function appeler(fonction, args) {
+  const sb = await supabase();
+  const { data, error } = await sb.rpc(fonction, args);
+  if (error) {
+    console.error(error);
+    throw new Error("Pas de réponse du serveur. Vérifie ta connexion internet et réessaie.");
+  }
+  if (data?.erreur) throw new Error(MESSAGES[data.erreur] || "Ça n'a pas marché. Réessaie dans un instant.");
+  return data;
+}
+
+// Au démarrage : vérifie que la session gardée dans ce navigateur est toujours valable.
+async function initCompte() {
+  if (!enLigne || !compte?.jeton) return definir(null);
+  try {
+    const j = await appeler("mon_compte", { p_jeton: compte.jeton });
+    definir(j ? { ...j, jeton: compte.jeton } : null);
+  } catch (e) {
+    console.error(e); // hors ligne : on garde le compte en cache
+  }
+}
+
+async function inscrire({ pseudo, mdp, couleur }) {
+  const erreur = verifierPseudo(pseudo) || verifierMdp(mdp);
+  if (erreur) throw new Error(erreur);
+  const c = await appeler("creer_compte", { p_pseudo: pseudo.trim(), p_mdp: mdp, p_couleur: couleur });
+  localStorage.setItem("sa.compte.vu", "1");
+  definir(c);
+}
+
+async function connecter({ pseudo, mdp }) {
+  if (!String(pseudo || "").trim() || !mdp) throw new Error("Entre ton pseudo et ton mot de passe.");
+  const c = await appeler("connexion", { p_pseudo: pseudo.trim(), p_mdp: mdp });
+  localStorage.setItem("sa.compte.vu", "1");
+  definir(c);
+}
+
+async function deconnecter() {
+  const jeton = compte?.jeton;
+  definir(null);
+  if (jeton) await appeler("deconnexion", { p_jeton: jeton }).catch(() => {});
+}
+
+async function changerCouleur(couleur) {
+  const ok = await appeler("changer_couleur", { p_jeton: compte?.jeton, p_couleur: couleur });
+  if (!ok) return sessionExpiree();
+  definir({ ...compte, couleur });
+}
+
+async function supprimerCompte() {
+  const ok = await appeler("supprimer_mon_compte", { p_jeton: compte?.jeton });
+  if (!ok) return sessionExpiree();
+  localStorage.removeItem("sa.compte.vu");
+  definir(null);
+}
+
+function sessionExpiree() {
+  definir(null);
+  throw new Error("Ta session a expiré. Reconnecte-toi.");
+}
+
+// Chaque joueur connecté valide lui-même son résultat : sans ça, il ne compte pas.
+async function confirmerPartie(idBase) {
+  if (!enLigne || !compte?.jeton || !idBase) return;
+  await appeler("confirmer_partie", { p_jeton: compte.jeton, p_partie: idBase });
+}
+
+__e.comptesDisponibles = comptesDisponibles;__e.PSEUDO_COMPTE = PSEUDO_COMPTE;__e.MDP_MIN = MDP_MIN;__e.MDP_MAX = MDP_MAX;__e.compteActuel = compteActuel;__e.aDejaEuUnCompte = aDejaEuUnCompte;__e.verifierPseudo = verifierPseudo;__e.verifierMdp = verifierMdp;__e.initCompte = initCompte;__e.inscrire = inscrire;__e.connecter = connecter;__e.deconnecter = deconnecter;__e.changerCouleur = changerCouleur;__e.supprimerCompte = supprimerCompte;__e.confirmerPartie = confirmerPartie;
+return __e; })();
+__m["assets/js/profil.js"] = (() => { const __e = {};
+// Profil du joueur : un identifiant stable, un pseudo, une couleur.
+// Avec un compte, ces infos viennent du compte (voir compte.js).
+// Gardé dans le navigateur. Un onglet peut avoir son propre profil (sessionStorage),
+// pratique pour tester un salon à plusieurs sur le même ordinateur.
+const { identifiant, alea } = __m["assets/js/outils.js"];
+const { compteActuel } = __m["assets/js/compte.js"];
+
+const COULEURS = [
+  "#2C5BD8", "#D9362B", "#138A56", "#D48A00", "#7B4FD6",
+  "#D63C8C", "#0E8FA3", "#8A5A35", "#4F6470", "#6B9A12",
+];
+
+const CLE = "sa.profil";
+
+function lire() {
+  try {
+    return JSON.parse(sessionStorage.getItem(CLE) || localStorage.getItem(CLE) || "null");
+  } catch {
+    return null;
+  }
+}
+
+let profil = lire();
+if (!profil?.id) {
+  profil = { id: identifiant(), pseudo: "", couleur: alea.choisir(COULEURS) };
+  localStorage.setItem(CLE, JSON.stringify(profil));
+}
+
+// Chaque onglet a aussi son propre identifiant de connexion :
+// deux onglets ouverts = deux places dans un salon.
+let onglet = sessionStorage.getItem("sa.onglet");
+if (!onglet) {
+  onglet = identifiant().slice(0, 8);
+  sessionStorage.setItem("sa.onglet", onglet);
+}
+
+// Connecté : l'identité vient du compte. Sinon : profil d'invité de ce navigateur.
+function moi() {
+  const c = compteActuel();
+  if (c) return { id: c.id, pseudo: c.pseudo, couleur: c.couleur, compte: true, onglet };
+  return { ...profil, compte: false, onglet };
+}
+
+function modifierProfil({ pseudo, couleur }) {
+  profil = {
+    ...profil,
+    pseudo: (pseudo ?? profil.pseudo).trim().slice(0, 16),
+    couleur: couleur ?? profil.couleur,
+  };
+  const ecraseParOnglet = sessionStorage.getItem(CLE);
+  (ecraseParOnglet ? sessionStorage : localStorage).setItem(CLE, JSON.stringify(profil));
+  window.dispatchEvent(new CustomEvent("profil"));
+  return profil;
+}
+
+function pseudoValide(p) {
+  const s = String(p || "").trim();
+  return s.length >= 2 && s.length <= 16;
+}
+
+__e.COULEURS = COULEURS;__e.moi = moi;__e.modifierProfil = modifierProfil;__e.pseudoValide = pseudoValide;
 return __e; })();
 __m["assets/data/mots-secours.js"] = (() => { const __e = {};
 // Petit dictionnaire de secours, utilisé seulement si le dictionnaire complet ne charge pas.
@@ -4662,7 +4880,7 @@ async function enregistrerPartie({ jeu, salon, resultats }) {
   }
   const lignes = [...parJoueur.values()].map((r) => ({
     pid: r.pid,
-    pseudo: r.pseudo,
+    pseudo: r.pseudo, // ignorés en ligne : la base prend ceux du compte
     couleur: r.couleur,
     rang: r.rang,
     score: Number(r.score) || 0,
@@ -4670,9 +4888,10 @@ async function enregistrerPartie({ jeu, salon, resultats }) {
   if (!lignes.length) return;
   if (enLigne) {
     const sb = await supabase();
-    const { error } = await sb.rpc("enregistrer_partie", { p_jeu: jeu, p_salon: salon, p_resultats: lignes });
+    // Renvoie l'identifiant de la partie en base (null si personne n'a de compte).
+    const { data, error } = await sb.rpc("enregistrer_partie", { p_jeu: jeu, p_salon: salon, p_resultats: lignes });
     if (error) throw error;
-    return;
+    return data;
   }
   const base = lireLocal();
   base.parties.unshift({ jeu, salon, date: new Date().toISOString(), nb: lignes.length, resultats: lignes });
@@ -4763,6 +4982,7 @@ const { MAX_JOUEURS } = __m["assets/js/config.js"];
 const { identifiant, alea } = __m["assets/js/outils.js"];
 const { JEUX, optionsParDefaut } = __m["assets/js/jeux/index.js"];
 const { enregistrerPartie, pointsPour } = __m["assets/js/classement.js"];
+const { confirmerPartie } = __m["assets/js/compte.js"];
 
 // Les clés qui commencent par « _ » restent chez l'hôte (mot secret, dictionnaire…).
 const masquer = (k, v) => (k.startsWith("_") ? undefined : v);
@@ -4776,6 +4996,7 @@ class Salon {
       pid: profil.id,
       pseudo: profil.pseudo,
       couleur: profil.couleur,
+      compte: Boolean(profil.compte),
       arrivee: Date.now(),
     };
     this.membres = [this.moi];
@@ -4934,7 +5155,9 @@ class Salon {
   }
 
   signaler() {
-    if (!this.ferme) this.surChangement(this);
+    if (this.ferme) return;
+    this.confirmerResultat();
+    this.surChangement(this);
   }
 
   // ── Commandes de l'hôte (salon) ───────────────────────────
@@ -4970,7 +5193,7 @@ class Salon {
         id: identifiant().slice(0, 8),
         jeu: def.id,
         options: { ...this.etat.options },
-        joueurs: joueurs.map(({ cle, pid, pseudo, couleur }) => ({ cle, pid, pseudo, couleur })),
+        joueurs: joueurs.map(({ cle, pid, pseudo, couleur, compte }) => ({ cle, pid, pseudo, couleur, compte: Boolean(compte) })),
         etat: def.creer({
           joueurs: joueurs.map((j) => j.cle),
           options: this.etat.options,
@@ -5062,17 +5285,31 @@ class Salon {
     };
     this.diffuser(true);
     enregistrerPartie({ jeu: partie.jeu, salon: this.code, resultats: lignes })
-      .then(() => this.marquerEnregistrement(partie.id, "ok"))
+      .then((idBase) => this.marquerEnregistrement(partie.id, "ok", idBase))
       .catch((e) => {
         console.error(e);
         this.marquerEnregistrement(partie.id, "erreur");
       });
   }
 
-  marquerEnregistrement(partieId, statut) {
+  marquerEnregistrement(partieId, statut, idBase = null) {
     if (!this.estHote || this.etat.resultats?.partieId !== partieId) return;
-    this.etat = { ...this.etat, resultats: { ...this.etat.resultats, enregistrement: statut } };
+    this.etat = { ...this.etat, resultats: { ...this.etat.resultats, enregistrement: statut, idBase } };
     this.diffuser(true);
+  }
+
+  // Chaque joueur connecté confirme lui-même son résultat auprès de la base.
+  confirmerResultat() {
+    const r = this.public?.resultats;
+    if (!r?.idBase || !this.moi.compte) return;
+    if (!r.lignes.some((l) => l.cle === this.moi.cle)) return;
+    this.confirmees ||= new Set();
+    if (this.confirmees.has(r.idBase)) return;
+    this.confirmees.add(r.idBase);
+    confirmerPartie(r.idBase).catch((e) => {
+      console.error(e);
+      this.confirmees.delete(r.idBase);
+    });
   }
 }
 
@@ -5173,6 +5410,7 @@ __m["assets/js/app.js"] = (() => { const __e = {};
 const { h, vider, sons, alea } = __m["assets/js/outils.js"];
 const { afficheur, avatar, icone, notifier, segmente, etiquetteJoueur } = __m["assets/js/ui.js"];
 const { moi, modifierProfil, pseudoValide, COULEURS } = __m["assets/js/profil.js"];
+const { comptesDisponibles, initCompte, inscrire, connecter, deconnecter, changerCouleur, supprimerCompte, verifierPseudo, verifierMdp, aDejaEuUnCompte, MDP_MIN, MDP_MAX } = __m["assets/js/compte.js"];
 const { Salon, nouveauCode } = __m["assets/js/salon.js"];
 const { LISTE_JEUX, JEUX } = __m["assets/js/jeux/index.js"];
 const { lireClassement, dernieresParties } = __m["assets/js/classement.js"];
@@ -5205,10 +5443,10 @@ function naviguer() {
 
 // ── En-tête ──────────────────────────────────────────────────
 function entete() {
-  const boutonProfil = h("button.profil-bouton", { type: "button", onclick: ouvrirProfil });
+  const boutonProfil = h("button.profil-bouton", { type: "button", onclick: () => ouvrirProfil() });
   const majProfil = () => {
     const p = moi();
-    vider(boutonProfil, avatar(p, "s"), h("span", p.pseudo || "Choisir un pseudo"));
+    vider(boutonProfil, avatar(p, "s"), h("span", p.pseudo || (comptesDisponibles ? "Se connecter" : "Choisir un pseudo")));
   };
   majProfil();
   window.addEventListener("profil", majProfil);
@@ -5299,20 +5537,217 @@ function formulaireProfil({ onValide, libelleBouton = "Enregistrer", compact = f
   return form;
 }
 
-function ouvrirProfil() {
+function nuancierCouleurs(couleurInitiale, surChoix) {
+  const nuancier = h(
+    "div.nuancier",
+    { role: "radiogroup", "aria-label": "Ta couleur" },
+    COULEURS.map((c) =>
+      h("button.nuance", {
+        type: "button",
+        role: "radio",
+        "aria-checked": String(c === couleurInitiale),
+        "aria-label": `Couleur ${c}`,
+        style: { "--c": c },
+        onclick: (e) => {
+          nuancier.querySelectorAll(".nuance").forEach((b) => b.setAttribute("aria-checked", String(b === e.currentTarget)));
+          surChoix(c);
+        },
+      })
+    )
+  );
+  return nuancier;
+}
+
+function champMdp({ id, nouveau }) {
+  const champ = h("input.champ", {
+    id,
+    type: "password",
+    minLength: MDP_MIN,
+    maxLength: MDP_MAX,
+    autocomplete: nouveau ? "new-password" : "current-password",
+    spellcheck: "false",
+    autocapitalize: "off",
+  });
+  const voir = h("button.bouton.bouton-discret", {
+    type: "button",
+    "aria-pressed": "false",
+    onclick: () => {
+      const visible = champ.type === "password";
+      champ.type = visible ? "text" : "password";
+      voir.textContent = visible ? "Cacher" : "Afficher";
+      voir.setAttribute("aria-pressed", String(visible));
+    },
+  }, "Afficher");
+  return { champ, voir };
+}
+
+function formulaireConnexion(fermer) {
+  const pseudo = h("input.champ", { id: "cx-pseudo", maxLength: 16, autocomplete: "username", autocapitalize: "off", spellcheck: "false" });
+  const { champ: mdp, voir } = champMdp({ id: "cx-mdp", nouveau: false });
+  const erreur = h("p.erreur-texte", { "aria-live": "polite" });
+  const bouton = h("button.bouton.bouton-plein", { type: "submit" }, "Se connecter");
+  const form = h(
+    "form.form-compte",
+    {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        erreur.textContent = "";
+        bouton.disabled = true;
+        try {
+          await connecter({ pseudo: pseudo.value, mdp: mdp.value });
+          fermer();
+          notifier(`Content de te revoir, ${moi().pseudo}.`);
+        } catch (err) {
+          erreur.textContent = err.message;
+        } finally {
+          bouton.disabled = false;
+        }
+      },
+    },
+    h("label.etiquette-champ", { for: "cx-pseudo" }, "Pseudo"),
+    pseudo,
+    h("label.etiquette-champ", { for: "cx-mdp" }, "Mot de passe"),
+    h("div.ligne-champ", mdp, voir),
+    erreur,
+    bouton
+  );
+  form.focus1 = pseudo;
+  return form;
+}
+
+function formulaireInscription(fermer) {
+  const p = moi();
+  let couleur = p.couleur;
+  const pseudo = h("input.champ", { id: "ins-pseudo", maxLength: 16, value: pseudoValide(p.pseudo) && !verifierPseudo(p.pseudo) ? p.pseudo : "", autocomplete: "username", spellcheck: "false" });
+  const { champ: mdp, voir } = champMdp({ id: "ins-mdp", nouveau: true });
+  const note = h("input", { type: "checkbox", id: "ins-note", required: true });
+  const erreur = h("p.erreur-texte", { "aria-live": "polite" });
+  const bouton = h("button.bouton.bouton-plein", { type: "submit" }, "Créer mon compte");
+  const form = h(
+    "form.form-compte",
+    {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        erreur.textContent = verifierPseudo(pseudo.value) || verifierMdp(mdp.value) || "";
+        if (erreur.textContent) return;
+        if (!note.checked) {
+          erreur.textContent = "Coche la case une fois ton mot de passe noté.";
+          return;
+        }
+        bouton.disabled = true;
+        try {
+          await inscrire({ pseudo: pseudo.value, mdp: mdp.value, couleur });
+          fermer();
+          notifier("Compte créé. Ta progression est maintenant gardée.");
+        } catch (err) {
+          erreur.textContent = err.message;
+        } finally {
+          bouton.disabled = false;
+        }
+      },
+    },
+    h("label.etiquette-champ", { for: "ins-pseudo" }, "Pseudo"),
+    pseudo,
+    h("p.discret", "3 à 16 caractères. Personne d'autre ne pourra le prendre."),
+    h("label.etiquette-champ", { for: "ins-mdp" }, "Mot de passe"),
+    h("div.ligne-champ", mdp, voir),
+    h("p.discret", `${MDP_MIN} à ${MDP_MAX} caractères, au choix. Conseil : prends-le au hasard plutôt qu'un mot ou une date.`),
+    h("p.avis", "Pas d'email, donc pas de récupération : si tu perds ton mot de passe, le compte est perdu. Note-le, ou laisse ton navigateur l'enregistrer."),
+    h("label.case-cochee", note, " J'ai noté mon mot de passe"),
+    h("p.etiquette-champ", "Ta couleur"),
+    nuancierCouleurs(couleur, (c) => (couleur = c)),
+    erreur,
+    bouton
+  );
+  form.focus1 = pseudo;
+  return form;
+}
+
+function panneauCompte(fermer, rafraichir) {
+  const p = moi();
+  const erreur = h("p.erreur-texte", { "aria-live": "polite" });
+  return h(
+    "div.form-compte",
+    h("p.joue-en-tant-que", "Connecté en tant que ", etiquetteJoueur(p)),
+    h("p.etiquette-champ", "Ta couleur"),
+    nuancierCouleurs(p.couleur, (c) =>
+      changerCouleur(c)
+        .then(() => {
+          notifier("Couleur enregistrée.");
+          rafraichir();
+        })
+        .catch((err) => (erreur.textContent = err.message))
+    ),
+    erreur,
+    h(
+      "div.actions-compte",
+      h("button.bouton", { type: "button", onclick: () => deconnecter().then(() => { fermer(); notifier("Tu es déconnecté."); }) }, "Se déconnecter"),
+      h("button.lien.lien-danger", {
+        type: "button",
+        onclick: async () => {
+          if (!confirm("Supprimer ton compte ? Ton pseudo et tous tes scores seront effacés. C'est définitif.")) return;
+          try {
+            await supprimerCompte();
+            fermer();
+            notifier("Compte supprimé.");
+          } catch (err) {
+            erreur.textContent = err.message;
+          }
+        },
+      }, "Supprimer mon compte")
+    )
+  );
+}
+
+function ouvrirProfil(vue = null) {
   const dialogue = h("dialog.dialogue");
   const fermer = () => {
     dialogue.close();
     dialogue.remove();
   };
-  dialogue.append(
-    h("div.dialogue-tete", h("h2", "Ton profil"), h("button.icone-bouton", { type: "button", "aria-label": "Fermer", onclick: fermer }, "×")),
-    h("p.discret", "Ton pseudo est visible par les autres joueurs et dans le classement."),
-    formulaireProfil({ onValide: () => { fermer(); notifier("Profil enregistré."); } })
-  );
+  const corps = h("div");
+  const titre = h("h2");
+  dialogue.append(h("div.dialogue-tete", titre, h("button.icone-bouton", { type: "button", "aria-label": "Fermer", onclick: fermer }, "×")), corps);
+
+  const vues = {
+    compte: ["Mon compte", () => panneauCompte(fermer, () => afficher("compte"))],
+    connexion: ["Se connecter", () => formulaireConnexion(fermer)],
+    inscription: ["Créer un compte", () => formulaireInscription(fermer)],
+    invite: ["Jouer en invité", () => h("div", h("p.discret", "Sans compte, tu peux jouer, mais tes scores ne vont pas au classement."), formulaireProfil({ onValide: () => { fermer(); notifier("Profil enregistré."); } }))],
+  };
+  function afficher(v) {
+    titre.textContent = vues[v][0];
+    const contenu = vues[v][1]();
+    const choix = moi().compte || !comptesDisponibles
+      ? null
+      : h(
+          "div.onglets.onglets-compte",
+          { role: "tablist" },
+          ["connexion", "inscription", "invite"].map((cle) =>
+            h("button.onglet", { type: "button", role: "tab", "aria-selected": String(cle === v), onclick: () => afficher(cle) }, vues[cle][0])
+          )
+        );
+    vider(corps, choix, contenu);
+    setTimeout(() => contenu.focus1?.focus(), 30);
+  }
+
+  if (!comptesDisponibles) vue = "invite";
+  if (moi().compte) vue = "compte";
+  afficher(vue || (aDejaEuUnCompte() ? "connexion" : "inscription"));
   dialogue.addEventListener("close", () => dialogue.remove());
   document.body.append(dialogue);
   dialogue.showModal();
+}
+
+function lienCompte() {
+  return h(
+    "p.discret.lien-compte",
+    "Pour garder tes scores : ",
+    h("button.lien", { type: "button", onclick: () => ouvrirProfil("inscription") }, "crée un compte"),
+    " ou ",
+    h("button.lien", { type: "button", onclick: () => ouvrirProfil("connexion") }, "connecte-toi"),
+    "."
+  );
 }
 
 // ── Accueil ──────────────────────────────────────────────────
@@ -5379,12 +5814,19 @@ function ecranAccueil() {
   const zonePseudo = h("div.zone-pseudo");
   const majPseudo = () => {
     const p = moi();
-    if (pseudoValide(p.pseudo)) {
+    if (p.compte) {
       pseudoForm = null;
-      vider(zonePseudo, h("p.joue-en-tant-que", "Tu joues en tant que ", etiquetteJoueur(p), h("button.lien", { type: "button", onclick: ouvrirProfil }, "Modifier")));
+      vider(zonePseudo, h("p.joue-en-tant-que", "Tu joues en tant que ", etiquetteJoueur(p), h("button.lien", { type: "button", onclick: () => ouvrirProfil() }, "Mon compte")));
+    } else if (pseudoValide(p.pseudo)) {
+      pseudoForm = null;
+      vider(
+        zonePseudo,
+        h("p.joue-en-tant-que", "Tu joues en tant que ", etiquetteJoueur(p), comptesDisponibles ? h("span.badge-invite", "invité") : null, h("button.lien", { type: "button", onclick: () => ouvrirProfil("invite") }, "Modifier")),
+        comptesDisponibles ? lienCompte() : null
+      );
     } else {
       pseudoForm = formulaireProfil({ libelleBouton: "C'est moi", compact: true });
-      vider(zonePseudo, pseudoForm);
+      vider(zonePseudo, pseudoForm, comptesDisponibles ? lienCompte() : null);
     }
   };
   majPseudo();
@@ -5458,7 +5900,7 @@ function depuis(date) {
 // ── Salon ────────────────────────────────────────────────────
 function ecranSalon(code, params) {
   if (!pseudoValide(moi().pseudo)) {
-    const form = formulaireProfil({ libelleBouton: "Entrer dans le salon", onValide: () => naviguer() });
+    const form = formulaireProfil({ libelleBouton: "Entrer dans le salon" });
     vider(
       app,
       h(
@@ -5466,11 +5908,14 @@ function ecranSalon(code, params) {
         h("div.ecran", afficheur(code, { taille: "l" })),
         h("h1.titre-page", `On t'attend dans le salon ${code}.`),
         h("p.chapeau", "Choisis un pseudo pour entrer."),
-        form
+        form,
+        comptesDisponibles ? lienCompte() : null
       )
     );
     setTimeout(() => form.champ.focus(), 50);
-    return { detruire() {} };
+    const entrer = () => pseudoValide(moi().pseudo) && naviguer();
+    window.addEventListener("profil", entrer);
+    return { detruire: () => window.removeEventListener("profil", entrer) };
   }
 
   const cote = h("aside.salon-cote");
@@ -5503,7 +5948,7 @@ function ecranSalon(code, params) {
   function dessinerCote() {
     const p = salon.public;
     const enJeu = p?.phase === "jeu" ? new Set(p.partie.joueurs.map((j) => j.cle)) : null;
-    const signature = JSON.stringify([salon.membres.map((m) => [m.cle, m.pseudo, m.couleur]), salon.hote, enJeu && [...enJeu]]);
+    const signature = JSON.stringify([salon.membres.map((m) => [m.cle, m.pseudo, m.couleur, m.compte]), salon.hote, enJeu && [...enJeu]]);
     if (signature === signatureCote) return;
     signatureCote = signature;
     vider(
@@ -5521,7 +5966,7 @@ function ecranSalon(code, params) {
           h(
             `li${m.cle === salon.moi.cle ? ".moi" : ""}`,
             avatar(m, "m"),
-            h("span.joueur-nom", m.pseudo, m.cle === salon.moi.cle ? h("span.discret", " (toi)") : null),
+            h("span.joueur-nom", m.pseudo, m.cle === salon.moi.cle ? h("span.discret", " (toi)") : null, comptesDisponibles && !m.compte ? h("span.badge-invite", { title: "Joue sans compte : ses scores ne vont pas au classement" }, "invité") : null),
             m.cle === salon.hote ? h("span.badge-hote", { title: "Hôte du salon" }, icone("couronne"), "hôte") : null,
             enJeu && !enJeu.has(m.cle) ? h("span.discret", "regarde") : null
           )
@@ -5662,8 +6107,14 @@ function ecranSalon(code, params) {
     const solo = r.lignes.length === 1;
     const statut = {
       "en-cours": "Enregistrement au classement…",
-      ok: enLigne ? "Partie enregistrée au classement." : "Partie enregistrée dans le classement de ce navigateur.",
-      erreur: "Le classement n'a pas pu être mis à jour. Vérifie la configuration Supabase (voir le README).",
+      ok: !enLigne
+        ? "Partie enregistrée dans le classement de ce navigateur."
+        : !r.idBase
+          ? "Personne n'avait de compte : cette partie ne compte pas au classement."
+          : salon.moi.compte
+            ? "Partie enregistrée au classement."
+            : "Partie enregistrée pour les joueurs qui ont un compte. Crée le tien pour que tes scores comptent.",
+      erreur: "Le classement n'a pas pu être mis à jour. Réessaie à la prochaine partie.",
     }[r.enregistrement];
     const gagnant = r.lignes[0];
     vider(
@@ -5805,6 +6256,7 @@ function ecranClassement(jeu) {
 entete();
 demarrerFond();
 naviguer();
+initCompte();
 window.addEventListener("hashchange", naviguer);
 
 
