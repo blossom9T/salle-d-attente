@@ -2104,3 +2104,83 @@ body.en-partie .fond-mots {
   position: relative;
   z-index: 1;
 }
+
+/* Comptes joueurs */
+.dialogue {
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+.onglets-compte {
+  margin: 0 0 18px;
+}
+button.onglet {
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+}
+.form-compte {
+  display: grid;
+  gap: 6px;
+}
+.form-compte .etiquette-champ {
+  margin-top: 10px;
+}
+.form-compte .champ {
+  min-width: 0;
+  flex: 1;
+}
+.form-compte .discret {
+  font-size: 13px;
+  margin: 0;
+}
+.form-compte .avis {
+  margin: 12px 0 4px;
+  font-size: 14px;
+  border-left-color: var(--jaune);
+}
+.form-compte > .bouton-plein {
+  margin-top: 12px;
+  justify-self: start;
+}
+.case-cochee {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.case-cochee input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--encre);
+}
+.actions-compte {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+}
+.lien-danger {
+  color: var(--rouge);
+  font-size: 14px;
+}
+.badge-invite {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border: 1px solid var(--trait-fort);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--gris);
+  vertical-align: 2px;
+}
+.lien-compte {
+  margin-top: 10px;
+  font-size: 14px;
+}
